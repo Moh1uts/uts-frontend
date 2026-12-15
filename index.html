@@ -1269,6 +1269,56 @@
 </footer>
 
 <script>
+// --- Lead attribution -------------------------------------------------------
+// Remembers HOW a visitor found the site (Google Ads click, LinkedIn post,
+// a link in a prospecting email, a Google search...) so that when they
+// later send a quote request, the backend knows which marketing brought
+// them in. Shown in the dashboard as "Provenance" and in "Rapport Canaux".
+//
+// Rule: a visit that arrives through a tagged link (utm_* or a Google Ads
+// gclid) always replaces what was stored; an untagged visit from another
+// site is only stored if nothing was stored yet. Kept 90 days.
+(function () {
+  var KEY = 'uts_attribution';
+  var MAX_AGE = 90 * 24 * 60 * 60 * 1000;
+  try {
+    var params = new URLSearchParams(window.location.search);
+    var tagged = {};
+    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid'].forEach(function (k) {
+      var v = params.get(k);
+      if (v) tagged[k] = v.slice(0, 300);
+    });
+    var hasTags = Object.keys(tagged).length > 0;
+    var ref = document.referrer || '';
+    var external = ref && ref.indexOf(window.location.hostname) === -1;
+
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+    if (saved && saved.savedAt && Date.now() - saved.savedAt > MAX_AGE) saved = null;
+
+    if (hasTags || (!saved && external)) {
+      var record = tagged;
+      record.landingPage = (window.location.pathname + window.location.hash).slice(0, 300);
+      record.referrer = ref.slice(0, 300);
+      record.firstVisitAt = new Date().toISOString();
+      record.savedAt = Date.now();
+      localStorage.setItem(KEY, JSON.stringify(record));
+    } else if (!saved) {
+      // Typed the address / bookmark: remember the first visit time only.
+      localStorage.setItem(KEY, JSON.stringify({ landingPage: window.location.pathname, firstVisitAt: new Date().toISOString(), savedAt: Date.now() }));
+    }
+  } catch (e) { /* private browsing / storage blocked: attribution just stays empty */ }
+
+  window.getUtsAttribution = function () {
+    try {
+      var a = JSON.parse(localStorage.getItem(KEY) || 'null') || {};
+      delete a.savedAt;
+      return a;
+    } catch (e) { return {}; }
+  };
+})();
+</script>
+<script>
 const translations = {
   fr: {
     nav_services: "Services", nav_how: "Comment ça marche", nav_why: "Pourquoi nous", nav_cta: "Demander un devis",
@@ -1800,7 +1850,7 @@ function submitRegistration(channel){
   fetch(BACKEND_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': API_KEY },
-    body: JSON.stringify({ name, phone, email, city, destination: dest, destinationCity: destCity, destinationCountry: destCountry, preferredDate: date, nature, packages: colis, weightKg: poids, longueur, largeur, hauteur, dimensions, volume, gerbable, ice, notes })
+    body: JSON.stringify({ name, phone, email, city, destination: dest, destinationCity: destCity, destinationCountry: destCountry, preferredDate: date, nature, packages: colis, weightKg: poids, longueur, largeur, hauteur, dimensions, volume, gerbable, ice, notes, attribution: getUtsAttribution() })
   }).catch(() => { /* silent - WhatsApp/email fallback below still works */ });
 
   const L = regLabels[currentLang] || regLabels.fr;
